@@ -1,0 +1,16 @@
+{
+  "name": "flag-battle-prod",
+  "version": "1.0.0",
+  "description": "YouTube Live Flag Battle Royale",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.21.0",
+    "node-fetch": "^2.7.0",
+    "ws": "^8.18.0"
+  }
+}

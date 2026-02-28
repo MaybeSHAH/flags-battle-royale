@@ -1,0 +1,2015 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Flag Battle Royale</title>
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Rajdhani:wght@600;700&family=Inter:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        background: #020208;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        overflow: hidden;
+      }
+      canvas {
+        image-rendering: auto;
+        touch-action: none;
+      }
+      #conn {
+        position: fixed;
+        top: 8px;
+        right: 8px;
+        padding: 6px 14px;
+        border-radius: 8px;
+        font:
+          700 13px Inter,
+          sans-serif;
+        z-index: 99;
+        pointer-events: none;
+      }
+      .conn-ok {
+        background: rgba(0, 180, 80, 0.25);
+        color: #0f6;
+        border: 1px solid rgba(0, 255, 100, 0.3);
+      }
+      .conn-off {
+        background: rgba(180, 30, 30, 0.25);
+        color: #f44;
+        border: 1px solid rgba(255, 60, 60, 0.3);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="conn" class="conn-off">⏳ Connecting...</div>
+    <canvas id="c"></canvas>
+    <script>
+      "use strict";
+
+      const MAX_PER_VIEWER = 3;
+
+      const WS_URL = `ws://${location.host}`;
+      let ws = null,
+        wsConnected = false,
+        ytConnected = false;
+      const connEl = document.getElementById("conn");
+
+      function connectWS() {
+        try {
+          ws = new WebSocket(WS_URL);
+        } catch (e) {
+          setTimeout(connectWS, 3000);
+          return;
+        }
+        ws.onopen = () => {
+          wsConnected = true;
+          updateConn();
+        };
+        ws.onclose = () => {
+          wsConnected = false;
+          ytConnected = false;
+          updateConn();
+          setTimeout(connectWS, 3000);
+        };
+        ws.onerror = () => {};
+        ws.onmessage = (e) => {
+          try {
+            const d = JSON.parse(e.data);
+            if (d.type === "status") {
+              ytConnected = d.connected;
+              updateConn();
+            }
+            if (d.type === "chat") handleYTChat(d);
+          } catch (err) {}
+        };
+      }
+      function updateConn() {
+        if (ytConnected) {
+          connEl.className = "conn-ok";
+          connEl.textContent = "🟢 YOUTUBE LIVE";
+        } else if (wsConnected) {
+          connEl.className = "conn-off";
+          connEl.textContent = "🟡 Waiting for stream...";
+        } else {
+          connEl.className = "conn-off";
+          connEl.textContent = "🔴 Reconnecting...";
+        }
+      }
+
+      const ALIASES = {
+        us: "usa",
+        "united states": "usa",
+        america: "usa",
+        murica: "usa",
+        "united kingdom": "uk",
+        britain: "uk",
+        england: "uk",
+        "great britain": "uk",
+        "south korea": "korea",
+        "republic of korea": "korea",
+        uae: "uae",
+        emirates: "uae",
+        "united arab emirates": "uae",
+        saudi: "saudi arabia",
+        ksa: "saudi arabia",
+        "south africa": "south africa",
+        sa: "south africa",
+        "sri lanka": "sri lanka",
+        srilanka: "sri lanka",
+        ph: "philippines",
+        pinas: "philippines",
+        indo: "indonesia",
+        id: "indonesia",
+        de: "germany",
+        deutschland: "germany",
+        jp: "japan",
+        nippon: "japan",
+        fr: "france",
+        br: "brazil",
+        brasil: "brazil",
+        mx: "mexico",
+        ru: "russia",
+        cn: "china",
+        in: "india",
+        bharat: "india",
+        hindustan: "india",
+        pk: "pakistan",
+        bd: "bangladesh",
+        eg: "egypt",
+        misr: "egypt",
+        tr: "turkey",
+        turkiye: "turkey",
+        es: "spain",
+        espana: "spain",
+        ar: "argentina",
+        co: "colombia",
+        pe: "peru",
+        cl: "chile",
+        ve: "venezuela",
+        ec: "ecuador",
+        uy: "uruguay",
+        pa: "panama",
+        cu: "cuba",
+        jm: "jamaica",
+        nl: "netherlands",
+        holland: "netherlands",
+        be: "belgium",
+        pl: "poland",
+        polska: "poland",
+        se: "sweden",
+        no: "norway",
+        dk: "denmark",
+        fi: "finland",
+        ch: "switzerland",
+        swiss: "switzerland",
+        at: "austria",
+        gr: "greece",
+        pt: "portugal",
+        ro: "romania",
+        hu: "hungary",
+        hr: "croatia",
+        rs: "serbia",
+        bg: "bulgaria",
+        ie: "ireland",
+        it: "italy",
+        italia: "italy",
+        ca: "canada",
+        au: "australia",
+        aussie: "australia",
+        ng: "nigeria",
+        naija: "nigeria",
+        gh: "ghana",
+        ke: "kenya",
+        et: "ethiopia",
+        dz: "algeria",
+        tn: "tunisia",
+        ma: "morocco",
+        ps: "palestine",
+        iq: "iraq",
+        sy: "syria",
+        jo: "jordan",
+        ir: "iran",
+        th: "thailand",
+        vn: "vietnam",
+        "viet nam": "vietnam",
+        my: "malaysia",
+        sg: "singapore",
+        np: "nepal",
+        ua: "ukraine",
+      };
+
+      function matchCountry(text) {
+        const t = text.toLowerCase().trim();
+        if (DB[t]) return t;
+        if (ALIASES[t] && DB[ALIASES[t]]) return ALIASES[t];
+        for (const k of KEYS) {
+          if (t === k || t === k.replace(/ /g, "")) return k;
+        }
+        for (const [alias, country] of Object.entries(ALIASES)) {
+          if (t === alias) return country;
+        }
+        return null;
+      }
+
+      function handleYTChat(d) {
+        const now = performance.now() / 1000;
+        sim.chat.push({
+          user: d.user,
+          msg: d.msg,
+          t: now,
+          isSpawn: false,
+          isMod: d.isMod,
+          isOwner: d.isOwner,
+          isMember: d.isMember,
+        });
+        if (sim.chat.length > 80) sim.chat = sim.chat.slice(-80);
+
+        if (!sim.spawnOpen) return;
+        const country = matchCountry(d.msg);
+        if (!country) return;
+
+        const count = sim.viewerCount(d.user);
+        if (count >= MAX_PER_VIEWER) {
+          sim.chat.push({
+            user: "⚡ SYSTEM",
+            msg: `@${d.user} already used all ${MAX_PER_VIEWER} spawns!`,
+            t: now,
+            isSpawn: false,
+            isSystem: true,
+          });
+          return;
+        }
+
+        const db = DB[country];
+        const name = country.charAt(0).toUpperCase() + country.slice(1);
+        const f = sim.spawn(country, name, db.c, db.cl, db.o, d.user);
+        if (f) {
+          const remaining = MAX_PER_VIEWER - count - 1;
+          const last = sim.chat[sim.chat.length - 1];
+          if (last && last.user === d.user) {
+            last.isSpawn = true;
+            last.cls = [...db.cl];
+          }
+          if (remaining > 0) {
+            sim.chat.push({
+              user: "⚡ SYSTEM",
+              msg: `@${d.user} spawned ${name}! (${remaining} spawn${remaining > 1 ? "s" : ""} remaining)`,
+              t: now,
+              isSpawn: false,
+              isSystem: true,
+              isGood: true,
+            });
+          } else {
+            sim.chat.push({
+              user: "⚡ SYSTEM",
+              msg: `@${d.user} spawned ${name}! (all spawns used)`,
+              t: now,
+              isSpawn: false,
+              isSystem: true,
+            });
+          }
+        }
+      }
+
+      const W = 1080,
+        H = 1920;
+      const CFG = {
+        ARENA_CX: 540,
+        ARENA_CY: 770,
+        ARENA_MAX: 940,
+        ARENA_MIN: 340,
+        SHRINK_DELAY: 6,
+        SHRINK_RATE: 22,
+        FLAG_W: 56,
+        FLAG_H: 38,
+        COLLISION_R: 24,
+        MAX_FLAGS: 50,
+        TRAIL: 6,
+        BASE_SPEED: 165,
+        SPEED_CYCLE: 45,
+        SPEED_MIN: 1,
+        SPEED_MAX: 5,
+        SPAWN_TIME: 120,
+        WPN_DELAY: 3.5,
+        WPN_HOLD: 0.85,
+        WPN_COOL: 1.2,
+        BULLET_SPD: 3200,
+        BULLET_R: 5,
+        ROUND_DELAY: 8,
+        SUBSTEPS: 3,
+        MSG_Y: 8,
+        MSG_H: 85,
+        SUPER_Y: 98,
+        SUPER_H: 105,
+        STATUS_Y: 208,
+        STATUS_H: 90,
+        FEED_X: 30,
+        FEED_Y: 305,
+        JOIN_Y: 1225,
+        JOIN_H: 125,
+        CHAT_Y: 1360,
+        CHAT_H: 535,
+        STRIPE_H: 48,
+        BOT_FILL_DELAY: 15,
+        BOT_MIN: 8,
+      };
+
+      const PAL = {
+        bg: "#020208",
+        panelBg: "rgba(6,8,22,0.94)",
+        panelBorder: "#162050",
+        cyan: "#00E5FF",
+        magenta: "#FF00D0",
+        green: "#00FF6A",
+        yellow: "#FFE000",
+        orange: "#FF8800",
+        red: "#FF2828",
+        redDim: "#AA1818",
+        text: "#F0F0FF",
+        textDim: "#484E6E",
+        gold: "#FFD000",
+        scGold: "#FFCC00",
+        scBg: "rgba(40,30,2,0.96)",
+        wpnGlow: "#FFEB60",
+        aimRed: "rgba(255,50,30,",
+        muzzle: "#FFFFCC",
+        dangerBg: "#0A0606",
+        dangerRed: "rgba(160,12,8,",
+        dangerBorder: "rgba(100,15,10,0.35)",
+        stripeA: "#5F7350",
+        stripeB: "#526646",
+        armedCol: "#FFD000",
+        killGlowK: "rgba(0,229,255,0.4)",
+        killGlowV: "rgba(255,40,40,0.5)",
+        systemYellow: "#FFD060",
+        systemGreen: "#80FFB0",
+      };
+
+      const DB = {
+        india: { c: "IN", cl: ["#FF9933", "#FFF", "#138808"], o: "h" },
+        indonesia: { c: "ID", cl: ["#F00", "#FFF"], o: "h" },
+        iran: { c: "IR", cl: ["#239F40", "#FFF", "#DA0000"], o: "h" },
+        ireland: { c: "IE", cl: ["#009B48", "#FFF", "#FF8200"], o: "v" },
+        italy: { c: "IT", cl: ["#008C45", "#FFF", "#CE2B37"], o: "v" },
+        brazil: { c: "BR", cl: ["#009C3B", "#FFD700", "#002776"], o: "x" },
+        uk: { c: "GB", cl: ["#012169", "#FFF", "#C8102E"], o: "x" },
+        canada: { c: "CA", cl: ["#F00", "#FFF", "#F00"], o: "v" },
+        china: { c: "CN", cl: ["#EE1C25", "#FF0"], o: "x" },
+        france: { c: "FR", cl: ["#002395", "#FFF", "#ED2939"], o: "v" },
+        germany: { c: "DE", cl: ["#000", "#DD0000", "#FFCE00"], o: "h" },
+        japan: { c: "JP", cl: ["#FFF", "#BC002D"], o: "x" },
+        korea: { c: "KR", cl: ["#FFF", "#CD2E3A", "#0047A0"], o: "x" },
+        mexico: { c: "MX", cl: ["#006847", "#FFF", "#CE1126"], o: "v" },
+        russia: { c: "RU", cl: ["#FFF", "#0039A6", "#D52B1E"], o: "h" },
+        usa: { c: "US", cl: ["#B31942", "#FFF", "#0A3161"], o: "h" },
+        ukraine: { c: "UA", cl: ["#0057B7", "#FFD700"], o: "h" },
+        turkey: { c: "TR", cl: ["#E30A17", "#FFF"], o: "x" },
+        spain: { c: "ES", cl: ["#C60B1E", "#FFC400", "#C60B1E"], o: "h" },
+        argentina: { c: "AR", cl: ["#6CB4EE", "#FFF", "#6CB4EE"], o: "h" },
+        australia: { c: "AU", cl: ["#00008B", "#FFF", "#F00"], o: "x" },
+        egypt: { c: "EG", cl: ["#CE1126", "#FFF", "#000"], o: "h" },
+        nigeria: { c: "NG", cl: ["#008744", "#FFF", "#008744"], o: "v" },
+        pakistan: { c: "PK", cl: ["#016438", "#FFF"], o: "x" },
+        bangladesh: { c: "BD", cl: ["#006A4E", "#F42A41"], o: "x" },
+        thailand: { c: "TH", cl: ["#ED1C24", "#FFF", "#2D2D74"], o: "h" },
+        vietnam: { c: "VN", cl: ["#DA251D", "#FF0"], o: "x" },
+        netherlands: { c: "NL", cl: ["#AE1C28", "#FFF", "#21468B"], o: "h" },
+        belgium: { c: "BE", cl: ["#000", "#FFE936", "#FF0F21"], o: "v" },
+        poland: { c: "PL", cl: ["#FFF", "#DC143C"], o: "h" },
+        sweden: { c: "SE", cl: ["#006AA7", "#FECC00"], o: "x" },
+        norway: { c: "NO", cl: ["#BA0C2F", "#FFF", "#00205B"], o: "x" },
+        portugal: { c: "PT", cl: ["#060", "#F00"], o: "v" },
+        colombia: { c: "CO", cl: ["#FCD116", "#003893", "#CE1126"], o: "h" },
+        peru: { c: "PE", cl: ["#CE1126", "#FFF", "#CE1126"], o: "v" },
+        chile: { c: "CL", cl: ["#FFF", "#0039A6", "#D50000"], o: "x" },
+        venezuela: { c: "VE", cl: ["#FC0", "#00247D", "#CE1126"], o: "h" },
+        "south africa": { c: "ZA", cl: ["#007749", "#FFB828", "#000"], o: "h" },
+        kenya: { c: "KE", cl: ["#000", "#BB0000", "#006233"], o: "h" },
+        ghana: { c: "GH", cl: ["#CE1126", "#FFD200", "#006B3F"], o: "h" },
+        morocco: { c: "MA", cl: ["#C1272D", "#006233"], o: "x" },
+        singapore: { c: "SG", cl: ["#ED2024", "#FFF"], o: "h" },
+        malaysia: { c: "MY", cl: ["#CC0000", "#FFF", "#000080"], o: "h" },
+        philippines: { c: "PH", cl: ["#0038A8", "#CE1126", "#FFF"], o: "h" },
+        romania: { c: "RO", cl: ["#002B7F", "#FCD116", "#CE1126"], o: "v" },
+        hungary: { c: "HU", cl: ["#CD2A3E", "#FFF", "#436F4D"], o: "h" },
+        croatia: { c: "HR", cl: ["#F00", "#FFF", "#00378C"], o: "h" },
+        austria: { c: "AT", cl: ["#ED2939", "#FFF", "#ED2939"], o: "h" },
+        switzerland: { c: "CH", cl: ["#F00", "#FFF"], o: "x" },
+        denmark: { c: "DK", cl: ["#C60C30", "#FFF"], o: "x" },
+        finland: { c: "FI", cl: ["#FFF", "#002F6C"], o: "x" },
+        greece: { c: "GR", cl: ["#0D5EAF", "#FFF"], o: "h" },
+        serbia: { c: "RS", cl: ["#C6363C", "#003278", "#FFF"], o: "h" },
+        bulgaria: { c: "BG", cl: ["#FFF", "#00966E", "#D62612"], o: "h" },
+        palestine: {
+          c: "PS",
+          cl: ["#000", "#FFF", "#008000", "#CE1126"],
+          o: "h",
+        },
+        iraq: { c: "IQ", cl: ["#CE1126", "#FFF", "#000"], o: "h" },
+        syria: { c: "SY", cl: ["#CE1126", "#FFF", "#000"], o: "h" },
+        jordan: { c: "JO", cl: ["#000", "#FFF", "#006233", "#CE1126"], o: "h" },
+        uae: { c: "AE", cl: ["#00732F", "#FFF", "#000", "#F00"], o: "h" },
+        "saudi arabia": { c: "SA", cl: ["#006400", "#FFF"], o: "x" },
+        ethiopia: { c: "ET", cl: ["#008000", "#FF0", "#F00"], o: "h" },
+        algeria: { c: "DZ", cl: ["#006400", "#FFF", "#D62828"], o: "v" },
+        tunisia: { c: "TN", cl: ["#E70013", "#FFF"], o: "x" },
+        cuba: { c: "CU", cl: ["#002A8F", "#FFF", "#C00"], o: "h" },
+        jamaica: { c: "JM", cl: ["#000", "#009639", "#FC0"], o: "x" },
+        nepal: { c: "NP", cl: ["#DC143C", "#003893", "#FFF"], o: "x" },
+        "sri lanka": { c: "LK", cl: ["#FFBE21", "#800040", "#FF7900"], o: "x" },
+        ecuador: { c: "EC", cl: ["#FFD700", "#004EA2", "#ED1C24"], o: "h" },
+        uruguay: { c: "UY", cl: ["#FFF", "#0038A8", "#FCD116"], o: "h" },
+        panama: { c: "PA", cl: ["#FFF", "#0051B4", "#DA121A"], o: "x" },
+      };
+      const KEYS = Object.keys(DB);
+
+      const HANDLES = [
+        "gamer_pro99",
+        "flag_master",
+        "world_champ",
+        "ninja_strike",
+        "cool_dude42",
+        "stream_fan01",
+        "pixel_warrior",
+        "epic_viewer",
+        "chat_king77",
+        "fire_lord",
+        "speed_demon",
+        "dark_knight23",
+        "star_gazer",
+        "moon_walker",
+        "sun_shine88",
+        "thunder_bolt",
+        "ice_queen",
+        "flame_rider",
+        "shadow_fx",
+        "neon_wave",
+        "cyber_wolf",
+        "retro_gamer",
+        "vibe_check",
+        "hype_beast",
+        "chill_mode",
+        "turbo_fan",
+        "ultra_gamer",
+        "mega_viewer",
+        "super_stream",
+        "live_wire",
+      ];
+
+      let nid = 1;
+      const rand = (a, b) => a + Math.random() * (b - a);
+
+      class Sim {
+        constructor() {
+          this.rn = 0;
+          this.reset();
+        }
+        reset() {
+          this.flags = [];
+          this.parts = [];
+          this.msgs = [];
+          this.kills = [];
+          this.wpn = null;
+          this.bul = null;
+          this.mf = 0;
+          this.mx = 0;
+          this.my = 0;
+          this.recoil = 0;
+          this.recoilId = -1;
+          this.rt = 0;
+          this.rn++;
+          this.active = true;
+          this.spawnOpen = true;
+          this.sm = CFG.SPEED_MIN;
+          this.prog = 0;
+          this.winner = null;
+          this.wt = 0;
+          this.wd = CFG.WPN_DELAY;
+          this.as = CFG.ARENA_MAX;
+          this.shrink = false;
+          nid = 1;
+          this.countdown = CFG.SPAWN_TIME;
+          this.chat = this.chat || [];
+          this.botFillTimer = CFG.BOT_FILL_DELAY;
+          this.viewerCounts = {};
+        }
+        get ax() {
+          return CFG.ARENA_CX - this.as / 2;
+        }
+        get ay() {
+          return CFG.ARENA_CY - this.as / 2;
+        }
+        get alive() {
+          return this.flags.filter((f) => f.a);
+        }
+        get ac() {
+          return this.flags.filter((f) => f.a).length;
+        }
+        get holder() {
+          if (this.wpn && this.wpn.hid >= 0)
+            return this.flags.find((f) => f.id === this.wpn.hid) || null;
+          return null;
+        }
+        get target() {
+          const h = this.holder;
+          if (!h) return null;
+          const o = this.alive.filter((f) => f.id !== h.id);
+          return o.length
+            ? o.reduce((a, b) =>
+                Math.hypot(a.x - h.x, a.y - h.y) <
+                Math.hypot(b.x - h.x, b.y - h.y)
+                  ? a
+                  : b,
+              )
+            : null;
+        }
+        get aimAngle() {
+          const h = this.holder,
+            t = this.target;
+          if (!h || !t) return 0;
+          return Math.atan2(t.y - h.y, t.x - h.x);
+        }
+        viewerCount(v) {
+          return this.viewerCounts[v] || 0;
+        }
+
+        spawn(k, name, code, cls, orient, viewer) {
+          if (!this.spawnOpen || this.ac >= CFG.MAX_FLAGS) return null;
+          if (this.viewerCount(viewer) >= MAX_PER_VIEWER) return null;
+          const r = CFG.COLLISION_R,
+            m = r + 15,
+            ax = this.ax + m,
+            ay = this.ay + m,
+            aw = this.as - m * 2;
+          if (aw < r * 3) return null;
+          let x, y;
+          for (let t = 0; t < 30; t++) {
+            x = rand(ax, ax + aw);
+            y = rand(ay, ay + aw);
+            if (
+              this.alive.every((f) => Math.hypot(f.x - x, f.y - y) > r * 2 + 8)
+            )
+              break;
+          }
+          const ang = rand(0, Math.PI * 2);
+          const sn = this.viewerCount(viewer) + 1;
+          const f = {
+            id: nid++,
+            k,
+            name,
+            code,
+            cls,
+            orient,
+            viewer,
+            x,
+            y,
+            vx: Math.cos(ang) * CFG.BASE_SPEED,
+            vy: Math.sin(ang) * CFG.BASE_SPEED,
+            a: true,
+            kills: 0,
+            hw: false,
+            flash: 0,
+            trail: [],
+            spawnNum: sn,
+          };
+          this.flags.push(f);
+          this.viewerCounts[viewer] = (this.viewerCounts[viewer] || 0) + 1;
+          this.msgs.push({
+            viewer,
+            name,
+            code,
+            t: performance.now() / 1000,
+            spawnNum: sn,
+            maxSpawns: MAX_PER_VIEWER,
+          });
+          return f;
+        }
+
+        _botFill(dt) {
+          if (!this.spawnOpen) return;
+          this.botFillTimer -= dt;
+          if (this.botFillTimer > 0) return;
+          if (this.ac >= CFG.BOT_MIN) return;
+          const handle =
+            "🤖 " + HANDLES[Math.floor(Math.random() * HANDLES.length)];
+          if (this.viewerCount(handle) >= MAX_PER_VIEWER) {
+            this.botFillTimer = rand(1, 3);
+            return;
+          }
+          const k = KEYS[Math.floor(Math.random() * KEYS.length)],
+            d = DB[k];
+          const name = k.charAt(0).toUpperCase() + k.slice(1);
+          this.spawn(k, name, d.c, d.cl, d.o, handle);
+          this.botFillTimer = rand(3, 8);
+        }
+
+        update(dt) {
+          this._tickP(dt);
+          if (this.mf > 0) this.mf -= dt;
+          if (this.recoil > 0) this.recoil = Math.max(0, this.recoil - dt);
+          if (!this.active) return;
+          const steps = CFG.SUBSTEPS,
+            sdt = dt / steps;
+          for (let s = 0; s < steps; s++) this._step(sdt);
+          this.rt += dt;
+          this.countdown = Math.max(0, CFG.SPAWN_TIME - this.rt);
+          if (this.countdown <= 0 && this.spawnOpen) this.spawnOpen = false;
+          this.prog = (this.rt % CFG.SPEED_CYCLE) / CFG.SPEED_CYCLE;
+          this.sm = CFG.SPEED_MIN + (CFG.SPEED_MAX - CFG.SPEED_MIN) * this.prog;
+          if (!this.spawnOpen && this.rt - CFG.SPAWN_TIME > CFG.SHRINK_DELAY) {
+            this.shrink = true;
+            this.as = Math.max(CFG.ARENA_MIN, this.as - CFG.SHRINK_RATE * dt);
+          }
+          this._uw(dt, this.alive);
+          this._ub(dt, this.alive);
+          this._botFill(dt);
+          for (const f of this.alive)
+            if (f.flash > 0) f.flash = Math.max(0, f.flash - dt);
+          const now = performance.now() / 1000;
+          this.msgs = this.msgs.filter((m) => now - m.t < 4);
+          this.kills = this.kills.filter((k) => now - k.t < 8).slice(-6);
+          if (this.wpn && this.wpn.og) {
+            const m2 = 30;
+            this.wpn.x = Math.max(
+              this.ax + m2,
+              Math.min(this.ax + this.as - m2, this.wpn.x),
+            );
+            this.wpn.y = Math.max(
+              this.ay + m2,
+              Math.min(this.ay + this.as - m2, this.wpn.y),
+            );
+          }
+          const an = this.alive;
+          if (an.length <= 1 && this.flags.length > 1) {
+            if (an.length === 1) {
+              this.winner = an[0];
+              this._burst(an[0].x, an[0].y, "#FFD700", 60);
+            }
+            this.active = false;
+            this.wt = now;
+          }
+        }
+        _step(dt) {
+          const al = this.alive,
+            sm = this.sm;
+          for (const f of al) {
+            f.x += f.vx * sm * dt;
+            f.y += f.vy * sm * dt;
+            f.trail.push({ x: f.x, y: f.y });
+            if (f.trail.length > CFG.TRAIL) f.trail.shift();
+          }
+          for (const f of al) this._wb(f);
+          for (let i = 0; i < al.length; i++)
+            for (let j = i + 1; j < al.length; j++) this._bounce(al[i], al[j]);
+          const r = CFG.COLLISION_R,
+            l = this.ax + r,
+            ri = this.ax + this.as - r,
+            t = this.ay + r,
+            b = this.ay + this.as - r;
+          for (const f of al) {
+            f.x = Math.max(l, Math.min(ri, f.x));
+            f.y = Math.max(t, Math.min(b, f.y));
+          }
+        }
+        _wb(f) {
+          const r = CFG.COLLISION_R,
+            l = this.ax + r,
+            ri = this.ax + this.as - r,
+            t = this.ay + r,
+            b = this.ay + this.as - r;
+          if (l >= ri || t >= b) return;
+          if (f.x <= l) {
+            f.x = l;
+            f.vx = Math.abs(f.vx);
+          }
+          if (f.x >= ri) {
+            f.x = ri;
+            f.vx = -Math.abs(f.vx);
+          }
+          if (f.y <= t) {
+            f.y = t;
+            f.vy = Math.abs(f.vy);
+          }
+          if (f.y >= b) {
+            f.y = b;
+            f.vy = -Math.abs(f.vy);
+          }
+        }
+        _bounce(a, b) {
+          const dx = b.x - a.x,
+            dy = b.y - a.y,
+            d = Math.hypot(dx, dy),
+            md = CFG.COLLISION_R * 2;
+          if (d >= md || d < 0.01) return;
+          const nx = dx / d,
+            ny = dy / d,
+            ov = md - d;
+          a.x -= nx * ov * 0.5;
+          a.y -= ny * ov * 0.5;
+          b.x += nx * ov * 0.5;
+          b.y += ny * ov * 0.5;
+          const dvn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+          if (dvn <= 0) return;
+          a.vx -= dvn * nx;
+          a.vy -= dvn * ny;
+          b.vx += dvn * nx;
+          b.vy += dvn * ny;
+          for (const f of [a, b]) {
+            const s = Math.hypot(f.vx, f.vy);
+            if (s > 0.01) {
+              f.vx = (f.vx / s) * CFG.BASE_SPEED;
+              f.vy = (f.vy / s) * CFG.BASE_SPEED;
+            }
+          }
+        }
+        _uw(dt, al) {
+          if (!this.wpn && !this.bul) {
+            this.wd -= dt;
+            if (this.wd <= 0) this._sw(null);
+            return;
+          }
+          const w = this.wpn;
+          if (!w) return;
+          if (w.anim < 1) w.anim = Math.min(1, w.anim + dt * 3.5);
+          w.bob += dt * 3.5;
+          if (w.cd > 0) {
+            w.cd -= dt;
+            return;
+          }
+          if (w.og) {
+            for (const f of al) {
+              if (f.hw) continue;
+              if (Math.hypot(f.x - w.x, f.y - w.y) < CFG.COLLISION_R + 22) {
+                w.og = false;
+                w.hid = f.id;
+                w.ft = CFG.WPN_HOLD;
+                f.hw = true;
+                this._burst(w.x, w.y, PAL.wpnGlow, 10);
+                break;
+              }
+            }
+            return;
+          }
+          if (w.hid >= 0) {
+            const h = this.flags.find((f) => f.id === w.hid);
+            if (!h || !h.a) {
+              this._drop(w.x, w.y);
+              return;
+            }
+            w.ft -= dt;
+            if (w.ft <= 0) this._fire(h);
+          }
+        }
+        _sw(near) {
+          const m = 60,
+            ax = this.ax + m,
+            ay = this.ay + m,
+            s = Math.max(40, this.as - m * 2);
+          let x, y;
+          if (near && near.a) {
+            x = near.x;
+            y = near.y;
+          } else {
+            x = rand(ax, ax + s);
+            y = rand(ay, ay + s);
+          }
+          x = Math.max(ax, Math.min(ax + s, x));
+          y = Math.max(ay, Math.min(ay + s, y));
+          this.wpn = {
+            kind: "pistol",
+            x,
+            y,
+            og: true,
+            hid: -1,
+            ft: 0,
+            cd: 0,
+            anim: 0,
+            bob: 0,
+          };
+        }
+        _drop(x, y) {
+          if (this.wpn && this.wpn.hid >= 0) {
+            const h = this.flags.find((f) => f.id === this.wpn.hid);
+            if (h) h.hw = false;
+          }
+          const m = 40,
+            ax = this.ax + m,
+            ay = this.ay + m,
+            s = Math.max(20, this.as - m * 2);
+          x = Math.max(ax, Math.min(ax + s, x));
+          y = Math.max(ay, Math.min(ay + s, y));
+          this.wpn = {
+            kind: "pistol",
+            x,
+            y,
+            og: true,
+            hid: -1,
+            ft: 0,
+            cd: CFG.WPN_COOL,
+            anim: 0,
+            bob: 0,
+          };
+        }
+        _fire(h) {
+          const others = this.alive.filter((f) => f.id !== h.id);
+          if (!others.length) {
+            this._drop(h.x, h.y);
+            return;
+          }
+          const tgt = others.reduce((a, b) =>
+            Math.hypot(a.x - h.x, a.y - h.y) < Math.hypot(b.x - h.x, b.y - h.y)
+              ? a
+              : b,
+          );
+          const d = Math.max(1, Math.hypot(tgt.x - h.x, tgt.y - h.y)),
+            tf = d / CFG.BULLET_SPD;
+          const px = tgt.x + tgt.vx * this.sm * tf,
+            py = tgt.y + tgt.vy * this.sm * tf;
+          const ang = Math.atan2(py - h.y, px - h.x);
+          this.bul = {
+            x: h.x,
+            y: h.y,
+            vx: Math.cos(ang) * CFG.BULLET_SPD,
+            vy: Math.sin(ang) * CFG.BULLET_SPD,
+            oid: h.id,
+            sx: h.x,
+            sy: h.y,
+            life: 2,
+          };
+          this.mf = 0.12;
+          this.mx = h.x + Math.cos(ang) * 28;
+          this.my = h.y + Math.sin(ang) * 28;
+          this.recoil = 0.18;
+          this.recoilId = h.id;
+          this._burst(this.mx, this.my, PAL.muzzle, 12);
+          h.hw = false;
+          this.wpn = null;
+        }
+        _ub(dt, al) {
+          const b = this.bul;
+          if (!b) return;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.life -= dt;
+          if (
+            b.x < this.ax ||
+            b.x > this.ax + this.as ||
+            b.y < this.ay ||
+            b.y > this.ay + this.as ||
+            b.life <= 0
+          ) {
+            const sh = this.flags.find((f) => f.id === b.oid);
+            if (sh && sh.a) this._drop(sh.x, sh.y);
+            else this._sw(null);
+            this.bul = null;
+            return;
+          }
+          for (const f of al) {
+            if (f.id === b.oid) continue;
+            if (
+              Math.hypot(f.x - b.x, f.y - b.y) <
+              CFG.COLLISION_R + CFG.BULLET_R
+            ) {
+              const sh = this.flags.find((ff) => ff.id === b.oid);
+              this._kill(f, sh);
+              this._drop(f.x, f.y);
+              this.bul = null;
+              return;
+            }
+          }
+        }
+        _kill(v, k) {
+          v.a = false;
+          if (k) k.kills++;
+          this.kills.push({
+            t: performance.now() / 1000,
+            kn: k ? k.name : "???",
+            kcl: k ? [...k.cls] : ["#888"],
+            kv: k ? k.viewer : "???",
+            vn: v.name,
+            vcl: [...v.cls],
+            vv: v.viewer,
+          });
+          for (const c of v.cls) this._burst(v.x, v.y, c, 14);
+          this._burst(v.x, v.y, "#FFF", 8);
+        }
+        _burst(x, y, col, n) {
+          for (let i = 0; i < n; i++)
+            this.parts.push({
+              x,
+              y,
+              vx: rand(-5, 5),
+              vy: rand(-5, 5),
+              col,
+              life: rand(0.3, 1),
+              r: rand(2, 6),
+            });
+        }
+        _tickP(dt) {
+          this.parts = this.parts.filter((p) => {
+            p.life -= dt;
+            if (p.life <= 0) return false;
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vx *= 0.93;
+            p.vy *= 0.93;
+            return true;
+          });
+        }
+      }
+
+      const canvas = document.getElementById("c");
+      const ctx = canvas.getContext("2d");
+      let frame = 0;
+
+      function setupCanvas() {
+        const dpr = window.devicePixelRatio || 1;
+        const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+        canvas.width = W * dpr;
+        canvas.height = H * dpr;
+        canvas.style.width = W * scale + "px";
+        canvas.style.height = H * scale + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener("resize", setupCanvas);
+      setupCanvas();
+
+      function roundRect(x, y, w, h, r, fill, stroke) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+        if (fill) ctx.fill();
+        if (stroke) ctx.stroke();
+      }
+
+      function hsl(t) {
+        return `hsl(${(t * 3) % 360},100%,60%)`;
+      }
+
+      function drawFlag(x, y, fw, fh, cls, orient, alpha) {
+        ctx.save();
+        ctx.globalAlpha = alpha || 1;
+        const n = cls.length || 1;
+        if (orient === "h") {
+          const bh = fh / n;
+          for (let i = 0; i < n; i++) {
+            ctx.fillStyle = cls[i];
+            ctx.fillRect(x, y + i * bh, fw, bh);
+          }
+        } else if (orient === "v") {
+          const bw = fw / n;
+          for (let i = 0; i < n; i++) {
+            ctx.fillStyle = cls[i];
+            ctx.fillRect(x + i * bw, y, bw, fh);
+          }
+        } else {
+          ctx.fillStyle = cls[0];
+          ctx.fillRect(x, y, fw, fh);
+          if (n > 1) {
+            ctx.fillStyle = cls[1];
+            ctx.beginPath();
+            ctx.arc(
+              x + fw / 2,
+              y + fh / 2,
+              Math.min(fw, fh) / 3,
+              0,
+              Math.PI * 2,
+            );
+            ctx.fill();
+          }
+          if (n > 2) {
+            ctx.fillStyle = cls[2];
+            ctx.beginPath();
+            ctx.arc(
+              x + fw / 2,
+              y + fh / 2,
+              Math.min(fw, fh) / 6,
+              0,
+              Math.PI * 2,
+            );
+            ctx.fill();
+          }
+        }
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, fw, fh);
+        ctx.restore();
+      }
+
+      function drawPistol(cx, cy, angle, scale, alpha, recoilAmt) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.translate(-(recoilAmt || 0) * 8, 0);
+        const s = scale;
+        ctx.fillStyle = "#2A2A32";
+        ctx.fillRect(-4 * s, -10 * s, 36 * s, 10 * s);
+        ctx.fillStyle = "#3C3C46";
+        ctx.fillRect(-3 * s, -10 * s, 34 * s, 2 * s);
+        ctx.strokeStyle = "rgba(20,20,28,0.6)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 5; i++) {
+          const sx = -2 * s + i * 3 * s;
+          ctx.beginPath();
+          ctx.moveTo(sx, -9 * s);
+          ctx.lineTo(sx, -2 * s);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#1E1E26";
+        ctx.fillRect(30 * s, -8 * s, 16 * s, 5 * s);
+        ctx.fillStyle = "#141418";
+        ctx.fillRect(44 * s, -7 * s, 4 * s, 3 * s);
+        ctx.fillStyle = "#343438";
+        ctx.fillRect(0, 0, 26 * s, 5 * s);
+        ctx.strokeStyle = "#444";
+        ctx.lineWidth = 1.5 * s;
+        ctx.beginPath();
+        ctx.moveTo(14 * s, 5 * s);
+        ctx.lineTo(14 * s, 12 * s);
+        ctx.lineTo(24 * s, 12 * s);
+        ctx.lineTo(24 * s, 5 * s);
+        ctx.stroke();
+        ctx.strokeStyle = "#333";
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.moveTo(19 * s, 2 * s);
+        ctx.lineTo(18 * s, 10 * s);
+        ctx.stroke();
+        ctx.fillStyle = "#1C1810";
+        ctx.beginPath();
+        ctx.moveTo(-4 * s, 5 * s);
+        ctx.lineTo(14 * s, 5 * s);
+        ctx.lineTo(12 * s, 20 * s);
+        ctx.lineTo(-6 * s, 18 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#181818";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-4 * s, 5 * s);
+        ctx.lineTo(14 * s, 5 * s);
+        ctx.lineTo(12 * s, 20 * s);
+        ctx.lineTo(-6 * s, 18 * s);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.fillStyle = "#333";
+        ctx.fillRect(-6 * s, 17 * s, 18 * s, 3 * s);
+        ctx.fillStyle = "#181820";
+        ctx.fillRect(-2 * s, -13 * s, 3 * s, 4 * s);
+        ctx.fillRect(28 * s, -13 * s, 3 * s, 4 * s);
+        ctx.fillStyle = "#B4FFB4";
+        ctx.beginPath();
+        ctx.arc(-0.5 * s, -12 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(29.5 * s, -12 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function viewerLabel(v) {
+        return v ? (/^🤖/.test(v) ? v : `@${v.slice(0, 14)}`) : "@???";
+      }
+      function formatTime(s) {
+        return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+      }
+
+      // ═══════ MEGA BANNER HELPER ═══════
+      function drawMegaBanner(y, h, glowCol, borderCol, scanCol, bgStops) {
+        const bg = ctx.createLinearGradient(0, y, 0, y + h);
+        for (const [pos, col] of bgStops) bg.addColorStop(pos, col);
+        ctx.fillStyle = bg;
+        roundRect(10, y, W - 20, h, 16, true, false);
+        const jp = 0.3 + 0.7 * Math.abs(Math.sin(frame * 0.06));
+        ctx.shadowColor = glowCol.replace("A)", `${(jp * 0.6).toFixed(2)})`);
+        ctx.shadowBlur = 25;
+        ctx.strokeStyle = borderCol.replace(
+          "A)",
+          `${(0.5 + jp * 0.5).toFixed(2)})`,
+        );
+        ctx.lineWidth = 4;
+        roundRect(10, y, W - 20, h, 16, false, true);
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = borderCol.replace("A)", `${(jp * 0.2).toFixed(2)})`);
+        ctx.lineWidth = 2;
+        roundRect(16, y + 6, W - 32, h - 12, 12, false, true);
+        const scanX = 10 + ((frame * 3) % (W - 20));
+        ctx.fillStyle = scanCol.replace("A)", `${(jp * 0.12).toFixed(2)})`);
+        ctx.fillRect(scanX - 40, y, 80, h);
+        return jp;
+      }
+
+      function draw(sim) {
+        frame++;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = PAL.bg;
+        ctx.fillRect(0, 0, W, H);
+        const ax = sim.ax,
+          ay = sim.ay,
+          sz = sim.as;
+        const mx = CFG.ARENA_CX - CFG.ARENA_MAX / 2,
+          my = CFG.ARENA_CY - CFG.ARENA_MAX / 2,
+          ms = CFG.ARENA_MAX;
+
+        ctx.fillStyle = PAL.dangerBg;
+        ctx.fillRect(mx, my, ms, ms);
+        if (sz < ms - 2) {
+          const pulse = 0.3 + 0.7 * Math.abs(Math.sin(frame * 0.06));
+          ctx.fillStyle = PAL.dangerRed + ((0.1 * pulse).toFixed(3) + ")");
+          if (ay > my) ctx.fillRect(mx, my, ms, ay - my);
+          if (ay + sz < my + ms)
+            ctx.fillRect(mx, ay + sz, ms, my + ms - ay - sz);
+          if (ax > mx) ctx.fillRect(mx, ay, ax - mx, sz);
+          if (ax + sz < mx + ms)
+            ctx.fillRect(ax + sz, ay, mx + ms - ax - sz, sz);
+          ctx.strokeStyle = PAL.dangerBorder;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(mx, my, ms, ms);
+        }
+
+        let sy_ = ay,
+          si = 0;
+        while (sy_ < ay + sz) {
+          const h = Math.min(CFG.STRIPE_H, ay + sz - sy_);
+          ctx.fillStyle = si % 2 === 0 ? PAL.stripeA : PAL.stripeB;
+          ctx.fillRect(ax, sy_, sz, h);
+          sy_ += CFG.STRIPE_H;
+          si++;
+        }
+
+        const cdStr = formatTime(sim.countdown);
+        const isLow = sim.countdown <= 30,
+          isCrit = sim.countdown <= 10;
+        ctx.font = "900 92px Orbitron";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (isCrit) {
+          const p = 0.4 + 0.6 * Math.abs(Math.sin(frame * 0.15));
+          ctx.fillStyle = `rgba(255,30,30,${(0.12 + p * 0.08).toFixed(2)})`;
+        } else if (isLow) ctx.fillStyle = "rgba(255,200,30,0.08)";
+        else if (sim.spawnOpen) ctx.fillStyle = "rgba(0,255,100,0.06)";
+        else ctx.fillStyle = "rgba(255,255,255,0.04)";
+        ctx.fillText(cdStr, CFG.ARENA_CX, CFG.ARENA_CY);
+        if (sim.spawnOpen) {
+          ctx.font = "900 22px Orbitron";
+          ctx.fillStyle = isLow
+            ? "rgba(255,180,30,0.12)"
+            : "rgba(0,255,100,0.1)";
+          ctx.fillText(
+            `SPAWN OPEN \u2022 ${MAX_PER_VIEWER} FLAGS EACH`,
+            CFG.ARENA_CX,
+            CFG.ARENA_CY + 55,
+          );
+        }
+
+        for (const f of sim.flags) {
+          if (!f.a || f.trail.length < 2) continue;
+          const n = f.trail.length,
+            c1 = f.cls[0] || "#888",
+            c2 = f.cls[f.cls.length - 1] || c1;
+          const spd = Math.hypot(f.vx, f.vy);
+          if (spd < 1) continue;
+          for (let i = 0; i < Math.min(CFG.TRAIL, n - 1); i++) {
+            const idx = n - 2 - i;
+            if (idx < 0) break;
+            const prog = 1 - (i + 1) / CFG.TRAIL;
+            const { x, y } = f.trail[idx];
+            const w = Math.max(2, CFG.FLAG_W * (0.1 + 0.4 * prog)),
+              h = Math.max(1, CFG.FLAG_H * (0.1 + 0.4 * prog));
+            ctx.globalAlpha = 0.15 * prog * prog;
+            ctx.fillStyle = c1;
+            ctx.fillRect(x - w / 2, y - h / 2, w, h / 2);
+            ctx.fillStyle = c2;
+            ctx.fillRect(x - w / 2, y, w, h / 2);
+          }
+          ctx.globalAlpha = 1;
+          const dx = -f.vx / spd,
+            dy = -f.vy / spd,
+            px = -dy,
+            py = dx;
+          const sf = Math.min(1, sim.sm / CFG.SPEED_MAX),
+            nl = Math.floor(2 + sf * 3),
+            ll = Math.floor(4 + sf * 10);
+          for (let li = 0; li < nl; li++) {
+            const off = (li - (nl - 1) / 2) * 6,
+              db = 16 + li * 4;
+            const sx = f.x + dx * db + px * off,
+              sy2 = f.y + dy * db + py * off;
+            ctx.globalAlpha = 0.08 + sf * 0.2;
+            ctx.strokeStyle = c1;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(sx, sy2);
+            ctx.lineTo(sx + dx * ll, sy2 + dy * ll);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+
+        if (sim.wpn && sim.wpn.og) {
+          const w = sim.wpn,
+            wx = w.x,
+            wy = w.y,
+            sc = Math.min(1, w.anim);
+          if (sc > 0.05) {
+            const bob = Math.sin(w.bob) * 6,
+              pulse = 0.5 + 0.5 * Math.abs(Math.sin(w.bob * 0.8));
+            const gr = ctx.createRadialGradient(
+              wx,
+              wy + bob,
+              0,
+              wx,
+              wy + bob,
+              60 * pulse + 20,
+            );
+            gr.addColorStop(
+              0,
+              w.cd > 0 ? "rgba(100,100,50,0.1)" : "rgba(255,235,90,0.22)",
+            );
+            gr.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = gr;
+            ctx.fillRect(wx - 90, wy - 90 + bob, 180, 180);
+            ctx.strokeStyle = "rgba(80,82,100,0.5)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(wx, wy + 22 + bob, 28, 0, Math.PI * 2);
+            ctx.stroke();
+            drawPistol(wx - 14 * 1.95 * sc, wy + bob - 2, 0, 1.95 * sc, 1, 0);
+            ctx.font = "900 17px Orbitron";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillStyle = w.cd > 0 ? "#B48438" : PAL.wpnGlow;
+            ctx.fillText(
+              w.cd > 0 ? `COOLDOWN ${w.cd.toFixed(1)}s` : "PISTOL",
+              wx,
+              wy + 38 + bob,
+            );
+          }
+        }
+
+        if (sim.bul) {
+          const b = sim.bul;
+          ctx.strokeStyle = "rgba(255,200,50,0.6)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(b.sx, b.sy);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          const bg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 12);
+          bg.addColorStop(0, "rgba(255,220,80,0.35)");
+          bg.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = bg;
+          ctx.fillRect(b.x - 12, b.y - 12, 24, 24);
+          ctx.fillStyle = "#FFF064";
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, CFG.BULLET_R, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#FFFFDC";
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, CFG.BULLET_R - 2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        if (sim.mf > 0) {
+          const a = Math.max(0, sim.mf / 0.12),
+            r = 24 * a;
+          const mg = ctx.createRadialGradient(
+            sim.mx,
+            sim.my,
+            0,
+            sim.mx,
+            sim.my,
+            r,
+          );
+          mg.addColorStop(0, `rgba(255,255,255,${(0.9 * a).toFixed(2)})`);
+          mg.addColorStop(0.4, `rgba(255,255,180,${(0.5 * a).toFixed(2)})`);
+          mg.addColorStop(1, "rgba(255,200,50,0)");
+          ctx.fillStyle = mg;
+          ctx.fillRect(sim.mx - r, sim.my - r, r * 2, r * 2);
+        }
+
+        for (const p of sim.parts) {
+          const a = Math.max(0, Math.min(1, p.life / 0.6));
+          ctx.globalAlpha = a;
+          ctx.fillStyle = p.col;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(1, p.r * a), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        const fw = CFG.FLAG_W,
+          fh = CFG.FLAG_H;
+        for (const f of sim.flags) {
+          if (!f.a) continue;
+          const x = f.x,
+            y = f.y;
+          ctx.fillStyle = "rgba(0,0,0,0.12)";
+          ctx.fillRect(x - fw / 2 + 3, y - fh / 2 + 3, fw, fh);
+          drawFlag(x - fw / 2, y - fh / 2, fw, fh, f.cls, f.orient, 1);
+          if (f.flash > 0) {
+            ctx.fillStyle = `rgba(255,255,255,${((f.flash / 0.12) * 0.45).toFixed(2)})`;
+            ctx.fillRect(x - fw / 2, y - fh / 2, fw, fh);
+          }
+          if (f.hw) {
+            const rr = CFG.COLLISION_R + 8 + Math.sin(frame * 0.2) * 3;
+            ctx.strokeStyle = PAL.armedCol;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(x, y, rr, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.font = "900 13px Orbitron";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            ctx.fillStyle = PAL.armedCol;
+            ctx.fillText("ARMED", x, y + fh / 2 + 5);
+          }
+          const sn = f.spawnNum || 1;
+          const label = viewerLabel(f.viewer);
+          const tag = sn > 1 ? ` #${sn}` : "";
+          ctx.font = "900 13px Orbitron";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          let yo = -fh / 2 - 6;
+          if (f.hw) yo -= 14;
+          const tw = ctx.measureText(label + tag).width;
+          ctx.fillStyle = "rgba(0,0,0,0.7)";
+          roundRect(x - tw / 2 - 8, y + yo - 15, tw + 16, 19, 6, true, false);
+          const badgeCol = ["#00FF6A", "#FFE000", "#FF6644"][sn - 1] || "#888";
+          ctx.fillStyle = badgeCol;
+          ctx.beginPath();
+          ctx.arc(x - tw / 2 - 2, y + yo - 6, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#E0E0FF";
+          ctx.fillText(label + tag, x, y + yo);
+        }
+
+        const hld = sim.holder,
+          tgt = sim.target;
+        if (hld && tgt) {
+          const dx = tgt.x - hld.x,
+            dy = tgt.y - hld.y,
+            d = Math.hypot(dx, dy);
+          if (d > 1) {
+            const ang = sim.aimAngle,
+              pulse = 0.5 + 0.5 * Math.sin(frame * 0.25);
+            ctx.strokeStyle = PAL.aimRed + pulse.toFixed(2) + ")";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([12, 8]);
+            ctx.beginPath();
+            ctx.moveTo(hld.x, hld.y);
+            ctx.lineTo(tgt.x, tgt.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            const cr = 16 + pulse * 5;
+            ctx.beginPath();
+            ctx.arc(tgt.x, tgt.y, cr, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(tgt.x - cr - 5, tgt.y);
+            ctx.lineTo(tgt.x + cr + 5, tgt.y);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(tgt.x, tgt.y - cr - 5);
+            ctx.lineTo(tgt.x, tgt.y + cr + 5);
+            ctx.stroke();
+            const ra = sim.recoilId === hld.id ? sim.recoil / 0.18 : 0;
+            drawPistol(
+              hld.x + Math.cos(ang) * 32,
+              hld.y + Math.sin(ang) * 32,
+              ang,
+              0.95,
+              0.95,
+              ra,
+            );
+          }
+        }
+
+        const bc = hsl(frame);
+        for (let i = 0; i < 3; i++) {
+          ctx.strokeStyle = bc;
+          ctx.lineWidth = 3;
+          ctx.globalAlpha = 0.12 - i * 0.035;
+          ctx.strokeRect(
+            ax - (i + 1) * 2,
+            ay - (i + 1) * 2,
+            sz + (i + 1) * 4,
+            sz + (i + 1) * 4,
+          );
+        }
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = bc;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(ax, ay, sz, sz);
+        const L = 30;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(ax - 3, ay + L);
+        ctx.lineTo(ax - 3, ay - 3);
+        ctx.lineTo(ax + L, ay - 3);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ax + sz - L, ay - 3);
+        ctx.lineTo(ax + sz + 3, ay - 3);
+        ctx.lineTo(ax + sz + 3, ay + L);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ax - 3, ay + sz - L);
+        ctx.lineTo(ax - 3, ay + sz + 3);
+        ctx.lineTo(ax + L, ay + sz + 3);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(ax + sz - L, ay + sz + 3);
+        ctx.lineTo(ax + sz + 3, ay + sz + 3);
+        ctx.lineTo(ax + sz + 3, ay + sz - L);
+        ctx.stroke();
+        if (sim.shrink) {
+          const sp = 0.4 + 0.6 * Math.abs(Math.sin(frame * 0.08));
+          ctx.font = "900 22px Orbitron";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillStyle = `rgba(255,35,35,${sp.toFixed(2)})`;
+          ctx.fillText("ZONE SHRINKING", CFG.ARENA_CX, ay + sz - 8);
+        }
+
+        // ═══════ SPAWN LOG (modern) ═══════
+        const jp0 = drawMegaBanner(
+          CFG.MSG_Y,
+          CFG.MSG_H,
+          "rgba(0,229,255,A)",
+          "rgba(0,229,255,A)",
+          "rgba(0,229,255,A)",
+          [
+            [0, "rgba(0,20,60,0.95)"],
+            [0.5, "rgba(0,12,40,0.98)"],
+            [1, "rgba(0,20,60,0.95)"],
+          ],
+        );
+        if (sim.msgs.length) {
+          const latest = sim.msgs[sim.msgs.length - 1],
+            age = performance.now() / 1000 - latest.t;
+          if (age < 3.5) {
+            const a = Math.max(0, 1 - age / 3.5);
+            ctx.globalAlpha = a;
+            ctx.shadowColor = "rgba(0,229,255,0.5)";
+            ctx.shadowBlur = 15;
+            ctx.font = "900 26px Orbitron";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = PAL.cyan;
+            ctx.fillText(
+              viewerLabel(latest.viewer),
+              W / 2,
+              CFG.MSG_Y + CFG.MSG_H / 2 - 20,
+            );
+            ctx.shadowBlur = 0;
+            ctx.font = "900 20px Orbitron";
+            ctx.fillStyle = PAL.green;
+            ctx.fillText(
+              `SPAWNED ${latest.name.toUpperCase()} [${latest.code}]`,
+              W / 2,
+              CFG.MSG_Y + CFG.MSG_H / 2 + 6,
+            );
+            ctx.font = "900 15px Orbitron";
+            ctx.fillStyle =
+              latest.spawnNum < MAX_PER_VIEWER ? "#88DDAA" : "#FF8866";
+            ctx.fillText(
+              `FLAG ${latest.spawnNum} / ${MAX_PER_VIEWER}`,
+              W / 2,
+              CFG.MSG_Y + CFG.MSG_H / 2 + 28,
+            );
+            ctx.globalAlpha = 1;
+          } else {
+            ctx.font = "900 16px Orbitron";
+            ctx.fillStyle = PAL.textDim;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(
+              "WAITING FOR SPAWNS...",
+              W / 2,
+              CFG.MSG_Y + CFG.MSG_H / 2,
+            );
+          }
+        } else {
+          ctx.font = "900 16px Orbitron";
+          ctx.fillStyle = PAL.textDim;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(
+            "WAITING FOR SPAWNS...",
+            W / 2,
+            CFG.MSG_Y + CFG.MSG_H / 2,
+          );
+        }
+
+        // ═══════ SUPER CHAT (same mega style as JOIN) ═══════
+        const scy = CFG.SUPER_Y,
+          sch = CFG.SUPER_H;
+        const jp1 = drawMegaBanner(
+          scy,
+          sch,
+          "rgba(255,200,0,A)",
+          "rgba(255,204,0,A)",
+          "rgba(255,220,50,A)",
+          [
+            [0, "rgba(50,35,0,0.96)"],
+            [0.5, "rgba(30,20,0,0.98)"],
+            [1, "rgba(50,35,0,0.96)"],
+          ],
+        );
+        // arrows
+        const arP1 = Math.sin(frame * 0.1) * 8;
+        ctx.font = "900 28px Orbitron";
+        ctx.fillStyle = PAL.scGold;
+        ctx.textAlign = "left";
+        ctx.fillText("\u25B6", 30 + arP1, scy + sch / 2 - 10);
+        ctx.textAlign = "right";
+        ctx.fillText("\u25C0", W - 30 - arP1, scy + sch / 2 - 10);
+        // main text
+        ctx.shadowColor = "rgba(255,200,0,0.8)";
+        ctx.shadowBlur = 30;
+        ctx.font = "900 38px Orbitron";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#FFD700";
+        ctx.fillText("\u2B50 SUPER CHAT \u2B50", W / 2, scy + sch / 2 - 18);
+        ctx.shadowBlur = 0;
+        ctx.font = "900 18px Orbitron";
+        ctx.fillStyle = "rgba(255,204,0,0.8)";
+        ctx.fillText("SEND SUPER CHAT TO POWER UP!", W / 2, scy + sch / 2 + 14);
+        ctx.font = "700 14px Orbitron";
+        ctx.fillStyle = "rgba(255,204,0,0.5)";
+        ctx.fillText(
+          "YOUR COUNTRY GETS SPECIAL ABILITIES",
+          W / 2,
+          scy + sch / 2 + 36,
+        );
+        // 3 dots
+        for (let d = 0; d < 3; d++) {
+          const dx = W / 2 + (d - 1) * 28;
+          ctx.fillStyle = ["#FFD700", "#FFA500", "#FF6347"][d];
+          ctx.beginPath();
+          ctx.arc(dx, scy + sch / 2 + 54, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // ═══════ STATUS (modern) ═══════
+        const stbg = ctx.createLinearGradient(
+          0,
+          CFG.STATUS_Y,
+          0,
+          CFG.STATUS_Y + CFG.STATUS_H,
+        );
+        stbg.addColorStop(0, "rgba(20,5,40,0.95)");
+        stbg.addColorStop(1, "rgba(10,2,25,0.95)");
+        ctx.fillStyle = stbg;
+        roundRect(10, CFG.STATUS_Y, W - 20, CFG.STATUS_H, 12, true, false);
+        ctx.strokeStyle = "rgba(255,0,208,0.3)";
+        ctx.lineWidth = 2;
+        roundRect(10, CFG.STATUS_Y, W - 20, CFG.STATUS_H, 12, false, true);
+        const pad = 22,
+          bx = pad,
+          bw = W - pad * 2 - 20;
+        let by = CFG.STATUS_Y + 12;
+        ctx.font = "900 18px Orbitron";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        if (sim.spawnOpen) {
+          const cdC =
+            sim.countdown <= 30
+              ? sim.countdown <= 10
+                ? PAL.red
+                : PAL.orange
+              : PAL.green;
+          ctx.fillStyle = cdC;
+          ctx.fillText("SPAWN OPEN", bx, by);
+          ctx.textAlign = "right";
+          ctx.font = "900 22px Orbitron";
+          if (sim.countdown <= 10) {
+            const p2 = 0.5 + 0.5 * Math.abs(Math.sin(frame * 0.2));
+            ctx.fillStyle = `rgba(255,40,40,${(0.6 + p2 * 0.4).toFixed(2)})`;
+          }
+          ctx.fillText(formatTime(sim.countdown), bx + bw, by - 2);
+          ctx.font = "900 12px Orbitron";
+          ctx.fillStyle = PAL.cyan;
+          ctx.fillText(
+            `${MAX_PER_VIEWER} FLAGS PER VIEWER \u2022 SAME COUNTRY OK`,
+            bx + bw,
+            by + 24,
+          );
+        } else {
+          ctx.fillStyle = PAL.red;
+          ctx.fillText("SPAWN CLOSED", bx, by);
+          ctx.textAlign = "right";
+          ctx.fillStyle = PAL.redDim;
+          ctx.font = "900 22px Orbitron";
+          ctx.fillText("00:00", bx + bw, by - 2);
+        }
+        ctx.textAlign = "left";
+        by += 32;
+        ctx.font = "900 15px Orbitron";
+        ctx.fillStyle = PAL.yellow;
+        ctx.fillText(`SPEED x${sim.sm.toFixed(1)}`, bx, by);
+        ctx.textAlign = "right";
+        ctx.fillStyle = PAL.textDim;
+        ctx.fillText(`${20 + Math.floor(sim.prog * 80)}%`, bx + bw, by);
+        ctx.textAlign = "left";
+        by += 20;
+        ctx.fillStyle = "#0E1020";
+        roundRect(bx, by, bw, 12, 6, true, false);
+        const sf = bw * sim.prog;
+        if (sf > 0) {
+          const rc = Math.min(255, Math.floor(sim.prog * 510)),
+            gc = Math.min(255, Math.floor((1 - sim.prog) * 510));
+          ctx.fillStyle = `rgb(${rc},${gc},40)`;
+          roundRect(bx, by, sf, 12, 6, true, false);
+        }
+        by += 18;
+        ctx.font = "900 18px Orbitron";
+        ctx.textAlign = "left";
+        ctx.fillStyle = PAL.text;
+        ctx.fillText(`PLAYERS: ${sim.ac}`, bx, by);
+        ctx.textAlign = "right";
+        ctx.fillStyle = PAL.wpnGlow;
+        ctx.fillText("WEAPON: PISTOL", bx + bw, by);
+        ctx.textAlign = "center";
+        ctx.fillStyle = ytConnected
+          ? "rgba(0,255,100,0.5)"
+          : "rgba(255,80,40,0.5)";
+        ctx.font = "900 10px Orbitron";
+        ctx.fillText(
+          ytConnected ? "\u25CF YT LIVE" : "\u25CF OFFLINE",
+          W / 2,
+          CFG.STATUS_Y + CFG.STATUS_H - 6,
+        );
+
+        // ═══════ KILL FEED ═══════
+        const now_ = performance.now() / 1000;
+        let ky = CFG.FEED_Y;
+        for (
+          let i = sim.kills.length - 1;
+          i >= Math.max(0, sim.kills.length - 5);
+          i--
+        ) {
+          const ev = sim.kills[i],
+            age = now_ - ev.t,
+            a = Math.max(0, 1 - age / 8);
+          if (a <= 0) continue;
+          ctx.globalAlpha = a;
+          const feedW = 560,
+            feedH = 40;
+          const kbg = ctx.createLinearGradient(
+            CFG.FEED_X,
+            ky,
+            CFG.FEED_X + feedW,
+            ky,
+          );
+          kbg.addColorStop(0, "rgba(200,30,40,0.18)");
+          kbg.addColorStop(0.12, "rgba(15,4,12,0.92)");
+          kbg.addColorStop(0.88, "rgba(15,4,12,0.92)");
+          kbg.addColorStop(1, "rgba(200,30,40,0.18)");
+          ctx.fillStyle = kbg;
+          roundRect(CFG.FEED_X, ky, feedW, feedH, 8, true, false);
+          const bp = 0.3 + 0.4 * Math.abs(Math.sin(frame * 0.1 + i));
+          ctx.strokeStyle = `rgba(255,50,60,${(0.25 + bp * 0.2).toFixed(2)})`;
+          ctx.lineWidth = 1.5;
+          roundRect(CFG.FEED_X, ky, feedW, feedH, 8, false, true);
+          ctx.fillStyle = ev.kcl[0];
+          roundRect(CFG.FEED_X, ky, 5, feedH, 3, true, false);
+          ctx.fillStyle = ev.vcl[0];
+          roundRect(CFG.FEED_X + feedW - 5, ky, 5, feedH, 3, true, false);
+          const mfh = 16,
+            mfw = 22,
+            cy = ky + feedH / 2;
+          let cx = CFG.FEED_X + 16;
+          const kn = Math.min(ev.kcl.length, 3);
+          for (let j = 0; j < kn; j++) {
+            ctx.fillStyle = ev.kcl[j];
+            ctx.fillRect(cx, cy - mfh / 2 + j * (mfh / kn), mfw, mfh / kn);
+          }
+          ctx.strokeStyle = "rgba(255,255,255,0.35)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx, cy - mfh / 2, mfw, mfh);
+          cx += mfw + 8;
+          const kl = viewerLabel(ev.kv);
+          ctx.font = "900 15px Orbitron";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.shadowColor = PAL.killGlowK;
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = "#EEFFFF";
+          ctx.fillText(kl, cx, cy);
+          ctx.shadowBlur = 0;
+          cx += ctx.measureText(kl).width + 8;
+          ctx.font = "900 16px Orbitron";
+          ctx.fillStyle = "#FF6644";
+          ctx.shadowColor = "rgba(255,80,40,0.6)";
+          ctx.shadowBlur = 6;
+          ctx.fillText("\u2620", cx, cy);
+          ctx.shadowBlur = 0;
+          cx += 22;
+          drawPistol(cx + 10, cy, 0, 0.32, a, 0);
+          cx += 28;
+          ctx.font = "900 18px Orbitron";
+          ctx.fillStyle = "#FF4444";
+          ctx.fillText("\u25B6", cx, cy);
+          cx += 20;
+          const vl = viewerLabel(ev.vv);
+          ctx.font = "900 15px Orbitron";
+          ctx.shadowColor = PAL.killGlowV;
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = "#FF5555";
+          ctx.fillText(vl, cx, cy);
+          ctx.shadowBlur = 0;
+          cx += ctx.measureText(vl).width + 8;
+          const vn = Math.min(ev.vcl.length, 3);
+          for (let j = 0; j < vn; j++) {
+            ctx.fillStyle = ev.vcl[j];
+            ctx.fillRect(cx, cy - mfh / 2 + j * (mfh / vn), mfw, mfh / vn);
+          }
+          ctx.strokeStyle = "rgba(255,255,255,0.35)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx, cy - mfh / 2, mfw, mfh);
+          ctx.globalAlpha = 1;
+          ky += 46;
+        }
+
+        // ═══════ JOIN BANNER ═══════
+        const jy = CFG.JOIN_Y,
+          jh = CFG.JOIN_H;
+        const jp2 = drawMegaBanner(
+          jy,
+          jh,
+          "rgba(0,229,255,A)",
+          "rgba(0,229,255,A)",
+          "rgba(0,229,255,A)",
+          [
+            [0, "rgba(0,40,120,0.96)"],
+            [0.5, "rgba(0,18,70,0.98)"],
+            [1, "rgba(0,40,120,0.96)"],
+          ],
+        );
+        const arP2 = Math.sin(frame * 0.1) * 8;
+        ctx.font = "900 28px Orbitron";
+        ctx.fillStyle = PAL.cyan;
+        ctx.textAlign = "left";
+        ctx.fillText("\u25B6", 30 + arP2, jy + jh / 2 - 10);
+        ctx.textAlign = "right";
+        ctx.fillText("\u25C0", W - 30 - arP2, jy + jh / 2 - 10);
+        ctx.shadowColor = "rgba(0,229,255,0.8)";
+        ctx.shadowBlur = 30;
+        ctx.font = "900 40px Orbitron";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#00E5FF";
+        ctx.fillText(
+          "\u{1F3F3}\uFE0F TYPE COUNTRY TO JOIN \u{1F3F3}\uFE0F",
+          W / 2,
+          jy + jh / 2 - 22,
+        );
+        ctx.shadowBlur = 0;
+        ctx.font = "900 20px Orbitron";
+        ctx.fillStyle = `rgba(0,229,255,${(0.5 + jp2 * 0.5).toFixed(2)})`;
+        ctx.fillText(
+          `EACH VIEWER GETS ${MAX_PER_VIEWER} FLAGS!`,
+          W / 2,
+          jy + jh / 2 + 10,
+        );
+        ctx.font = "900 15px Orbitron";
+        ctx.fillStyle = "rgba(0,200,255,0.5)";
+        ctx.fillText(
+          "SAME COUNTRY ALLOWED \u2022 COMMENT TO SPAWN",
+          W / 2,
+          jy + jh / 2 + 34,
+        );
+        for (let d = 0; d < MAX_PER_VIEWER; d++) {
+          const dx = W / 2 + (d - (MAX_PER_VIEWER - 1) / 2) * 30;
+          const dc = ["#00FF6A", "#FFE000", "#FF6644"][d];
+          ctx.fillStyle = dc;
+          ctx.beginPath();
+          ctx.arc(dx, jy + jh / 2 + 54, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#000";
+          ctx.font = "900 10px Orbitron";
+          ctx.fillText(String(d + 1), dx, jy + jh / 2 + 54);
+        }
+
+        // ═══════ LIVE CHAT ═══════
+        const chatY = CFG.CHAT_Y,
+          chatH = CFG.CHAT_H;
+        ctx.fillStyle = "rgba(4,4,12,0.96)";
+        roundRect(10, chatY, W - 20, chatH, 12, true, false);
+        ctx.strokeStyle = PAL.panelBorder;
+        ctx.lineWidth = 1;
+        roundRect(10, chatY, W - 20, chatH, 12, false, true);
+        const liveP = 0.5 + 0.5 * Math.abs(Math.sin(frame * 0.12));
+        ctx.fillStyle = ytConnected
+          ? `rgba(255,0,0,${liveP.toFixed(2)})`
+          : "rgba(100,100,100,0.5)";
+        ctx.beginPath();
+        ctx.arc(42, chatY + 22, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = "900 16px Orbitron";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#FFF";
+        ctx.fillText(ytConnected ? "LIVE CHAT" : "CHAT", 58, chatY + 22);
+        ctx.fillStyle = PAL.textDim;
+        ctx.font = "900 12px Orbitron";
+        ctx.textAlign = "right";
+        ctx.fillText(`${sim.chat.length} MSG`, W - 30, chatY + 22);
+        ctx.strokeStyle = "rgba(255,255,255,0.08)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(25, chatY + 40);
+        ctx.lineTo(W - 25, chatY + 40);
+        ctx.stroke();
+        const lineH = 28,
+          maxVis = Math.floor((chatH - 55) / lineH);
+        const visChat = sim.chat.slice(-maxVis);
+        let msgY = chatY + 48;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(10, chatY + 42, W - 20, chatH - 52);
+        ctx.clip();
+        for (const m of visChat) {
+          const age = now_ - m.t,
+            fadeIn = Math.min(1, age / 0.3);
+          ctx.globalAlpha = fadeIn;
+          if (m.isSpawn) {
+            ctx.fillStyle = "rgba(0,80,40,0.25)";
+            roundRect(20, msgY - 2, W - 40, lineH - 2, 4, true, false);
+            ctx.strokeStyle = "rgba(0,255,100,0.15)";
+            ctx.lineWidth = 1;
+            roundRect(20, msgY - 2, W - 40, lineH - 2, 4, false, true);
+          }
+          if (m.isSystem) {
+            ctx.fillStyle = "rgba(80,60,10,0.2)";
+            roundRect(20, msgY - 2, W - 40, lineH - 2, 4, true, false);
+            ctx.strokeStyle = "rgba(255,200,60,0.1)";
+            ctx.lineWidth = 1;
+            roundRect(20, msgY - 2, W - 40, lineH - 2, 4, false, true);
+          }
+          ctx.font = "900 13px Orbitron";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          if (m.isSystem)
+            ctx.fillStyle = m.isGood ? PAL.systemGreen : PAL.systemYellow;
+          else if (m.isOwner) ctx.fillStyle = "#FFD700";
+          else if (m.isMod) ctx.fillStyle = "#5E84F1";
+          else if (m.isMember) ctx.fillStyle = "#2BA640";
+          else ctx.fillStyle = m.isSpawn ? PAL.green : "#5599CC";
+          const uLabel = m.isSystem ? m.user : `@${m.user}`;
+          ctx.fillText(uLabel, 30, msgY + 2);
+          const uw = ctx.measureText(uLabel).width;
+          ctx.font = "700 13px Orbitron";
+          ctx.fillStyle = m.isSystem
+            ? m.isGood
+              ? "#CCFFDD"
+              : "#FFE8AA"
+            : m.isSpawn
+              ? "#AAFFCC"
+              : "#99A0BB";
+          ctx.fillText(m.msg, 36 + uw, msgY + 2);
+          if (m.isSpawn && m.cls) {
+            const fx = W - 60,
+              mfw2 = 20,
+              mfh2 = 13,
+              cn = Math.min(m.cls.length, 3);
+            for (let j = 0; j < cn; j++) {
+              ctx.fillStyle = m.cls[j];
+              ctx.fillRect(fx, msgY + 2 + j * (mfh2 / cn), mfw2, mfh2 / cn);
+            }
+            ctx.strokeStyle = "rgba(255,255,255,0.3)";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(fx, msgY + 2, mfw2, mfh2);
+            ctx.fillStyle = PAL.green;
+            ctx.font = "900 10px Orbitron";
+            ctx.fillText("JOINED", fx - 44, msgY + 4);
+          }
+          ctx.globalAlpha = 1;
+          msgY += lineH;
+        }
+        ctx.restore();
+
+        // ═══════ WINNER ═══════
+        if (!sim.active && sim.winner) {
+          const ow = sim.winner;
+          ctx.fillStyle = "rgba(0,0,0,0.65)";
+          ctx.fillRect(0, 0, W, H);
+          ctx.shadowColor = "#000";
+          ctx.shadowBlur = 8;
+          ctx.shadowOffsetY = 3;
+          ctx.font = "900 44px Orbitron";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = PAL.gold;
+          ctx.fillText("\u2B50 WINNER \u2B50", W / 2, CFG.ARENA_CY - 115);
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+          drawFlag(
+            W / 2 - 75,
+            CFG.ARENA_CY - 50,
+            150,
+            100,
+            ow.cls,
+            ow.orient,
+            1,
+          );
+          ctx.strokeStyle = PAL.gold;
+          ctx.lineWidth = 3;
+          ctx.strokeRect(W / 2 - 75, CFG.ARENA_CY - 50, 150, 100);
+          ctx.font = "900 28px Orbitron";
+          ctx.fillStyle = PAL.text;
+          ctx.fillText(
+            `${ow.name.toUpperCase()} [${ow.code}]`,
+            W / 2,
+            CFG.ARENA_CY + 70,
+          );
+          ctx.font = "900 18px Orbitron";
+          ctx.fillStyle = PAL.cyan;
+          ctx.fillText(
+            `${viewerLabel(ow.viewer)} \u2022 ${ow.kills} KILLS`,
+            W / 2,
+            CFG.ARENA_CY + 105,
+          );
+          const vc = sim.viewerCount(ow.viewer);
+          const alive = sim.flags.filter(
+            (f) => f.viewer === ow.viewer && f.a,
+          ).length;
+          ctx.font = "900 14px Orbitron";
+          ctx.fillStyle = PAL.green;
+          ctx.fillText(
+            `${vc} FLAG${vc > 1 ? "S" : ""} SPAWNED \u2022 ${alive} SURVIVED`,
+            W / 2,
+            CFG.ARENA_CY + 132,
+          );
+          ctx.font = "900 13px Orbitron";
+          ctx.fillStyle = PAL.textDim;
+          ctx.fillText("NEXT ROUND STARTING...", W / 2, CFG.ARENA_CY + 158);
+        }
+      }
+
+      const sim = new Sim();
+      connectWS();
+
+      document.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (sim.spawnOpen) {
+            const count = sim.viewerCount("YOU");
+            if (count >= MAX_PER_VIEWER) return;
+            const k = KEYS[Math.floor(Math.random() * KEYS.length)],
+              d = DB[k];
+            const name = k.charAt(0).toUpperCase() + k.slice(1);
+            sim.spawn(k, name, d.c, d.cl, d.o, "YOU");
+            sim.chat.push({
+              user: "YOU",
+              msg: name,
+              t: performance.now() / 1000,
+              isSpawn: true,
+              cls: [...d.cl],
+            });
+          }
+        }
+        if (e.key === "r" || e.key === "R") {
+          sim.reset();
+        }
+      });
+
+      let last = performance.now();
+      function loop() {
+        const now = performance.now(),
+          dt = Math.min((now - last) / 1000, 0.05);
+        last = now;
+        sim.update(dt);
+        if (!sim.active && sim.winner && now / 1000 - sim.wt > CFG.ROUND_DELAY)
+          sim.reset();
+        draw(sim);
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    </script>
+  </body>
+</html>
